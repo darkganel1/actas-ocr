@@ -86,88 +86,48 @@ const guardarActa = async ({
   idUsuario,
   confirmarDuplicado = false
 }) => {
-
   if (!archivo || !archivo.buffer) {
-
     throw new Error('No se recibió el archivo PDF.');
-
   }
-
-
 
   if (!datos || typeof datos !== 'object' || Array.isArray(datos)) {
-
     throw new Error('Los datos del acta no son válidos.');
-
   }
-
-
 
   for (const campo of CAMPOS_OBLIGATORIOS) {
-
     if (
-
       datos[campo] === undefined ||
-
       datos[campo] === null ||
-
       String(datos[campo]).trim() === ''
-
     ) {
-
       throw new Error(`El campo ${campo} es obligatorio.`);
-
     }
-
   }
-
-
 
   if (!idUsuario) {
-
     throw new Error('No se pudo identificar al usuario que realiza la captura.');
-
   }
 
-
-
   const fechaRegistro = convertirFecha(datos.fecha_registro, 'fecha_registro');
-
   const fechaNacimiento = convertirFecha(datos.fecha_nacimiento, 'fecha_nacimiento');
 
-
-
   const sha256 = crypto
-
     .createHash('sha256')
-
     .update(archivo.buffer)
-
     .digest('hex');
 
-
-
   const nombreInterno = `${crypto.randomUUID()}.pdf`;
-
   const rutaRelativa = path.posix.join('storage', 'documentos', nombreInterno);
-
   const rutaFisica = path.join(DIRECTORIO_DOCUMENTOS, nombreInterno);
 
-
-
   let connection;
-
+  let transaccionIniciada = false;
   let archivoGuardado = false;
 
-
-
   try {
-
-    connection = await pool.getConnection();
-    await connection.beginTransaction();
-
-    // Detectar si el contenido exacto del PDF ya fue registrado.
-    const [duplicados] = await connection.execute(
+    // La comprobación de duplicados se realiza antes de abrir una transacción.
+    // Así no se mantienen bloqueos mientras se realizan operaciones de disco.
+    const [duplicados] = await pool.execute(
       `SELECT id_documento
        FROM documentos
        WHERE hash_sha256 = ?
@@ -175,290 +135,165 @@ const guardarActa = async ({
       [sha256]
     );
 
-    // Primer intento: detener el proceso y solicitar confirmación.
-    // Todavía no se ha escrito el PDF ni insertado ningún registro.
     if (duplicados.length > 0 && !confirmarDuplicado) {
       const error = new Error(
         'Este documento PDF ya fue registrado anteriormente. ¿Deseas guardarlo de todas formas?'
       );
-
       error.statusCode = 409;
       error.requiereConfirmacion = true;
       throw error;
     }
 
-    // Guardar el PDF únicamente después de superar la validación.
+    // Escribir el PDF antes de abrir la transacción SQL.
     await fs.mkdir(DIRECTORIO_DOCUMENTOS, { recursive: true });
     await fs.writeFile(rutaFisica, archivo.buffer, { flag: 'wx' });
     archivoGuardado = true;
 
+    // La transacción queda limitada exclusivamente a las operaciones SQL.
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+    transaccionIniciada = true;
+
     const [documentoResult] = await connection.execute(
-
       `INSERT INTO documentos (
-
         nombre_original,
-
         nombre_interno,
-
         ruta_almacenamiento,
-
         extension,
-
         mime_type,
-
         tamano_bytes,
-
         hash_sha256,
-
         usuario_carga
-
       ) VALUES (?, ?, ?, 'pdf', 'application/pdf', ?, ?, ?)`,
-
       [
-
         archivo.originalname,
-
         nombreInterno,
-
         rutaRelativa,
-
         archivo.size,
-
         sha256,
-
         idUsuario
-
       ]
-
     );
-
-
 
     const idDocumento = documentoResult.insertId;
 
-
-
     const columnasActa = [
-
       'entidad',
-
       'municipio',
-
       'oficialia',
-
       'fecha_registro',
-
       'libro',
-
       'numero_acta',
-
       'folio',
-
       'nombres',
-
       'primer_apellido',
-
       'segundo_apellido',
-
       'fecha_nacimiento',
-
       'sexo',
-
       'lugar_nacimiento',
-
       'nacionalidad',
-
       'curp',
-
       'nombre_padre',
-
       'primer_apellido_padre',
-
       'segundo_apellido_padre',
-
       'curp_padre',
-
       'nacionalidad_padre',
-
       'nombre_madre',
-
       'primer_apellido_madre',
-
       'segundo_apellido_madre',
-
       'curp_madre',
-
       'nacionalidad_madre',
-
       'identificador_electronico',
-
       'codigo_verificacion'
-
     ];
-
-
 
     const valoresActa = columnasActa.map((campo) => {
-
       if (campo === 'fecha_registro') return fechaRegistro;
-
       if (campo === 'fecha_nacimiento') return fechaNacimiento;
 
-
-
       const valor = datos[campo];
-
       return valor === undefined || valor === '' ? null : valor;
-
     });
 
-
-
     const columnas = [
-
       'id_documento',
-
       ...columnasActa,
-
       'usuario_captura'
-
     ];
-
-
 
     const valores = [
-
       idDocumento,
-
       ...valoresActa,
-
       idUsuario
-
     ];
-
-
 
     const placeholders = columnas.map(() => '?').join(', ');
 
-
-
     const [actaResult] = await connection.execute(
-
       `INSERT INTO actas (${columnas.join(', ')})
-
        VALUES (${placeholders})`,
-
       valores
-
     );
-
-
 
     const idActa = actaResult.insertId;
 
-
-
     const valorNuevo = {
-
       id_acta: idActa,
-
       id_documento: idDocumento,
-
       ...datos
-
     };
-
-
 
     await connection.execute(
-
       `INSERT INTO bitacora_auditoria (
-
         id_usuario,
-
         accion,
-
         entidad_afectada,
-
         id_registro,
-
         valor_nuevo,
-
         detalle
-
       ) VALUES (?, ?, ?, ?, ?, ?)`,
-
       [
-
         idUsuario,
-
         'CREAR',
-
         'actas',
-
         idActa,
-
         JSON.stringify(valorNuevo),
-
         'Registro de acta mediante procesamiento OCR y revisión manual.'
-
       ]
-
     );
 
-
-
     await connection.commit();
-
-
+    transaccionIniciada = false;
 
     return {
-
       id_acta: idActa,
-
       id_documento: idDocumento,
-
       sha256,
-
       duplicado: duplicados.length > 0
-
     };
-
-
-
   } catch (error) {
-
-    if (connection) {
-
-      await connection.rollback();
-
+    if (connection && transaccionIniciada) {
+      try {
+        await connection.rollback();
+      } catch (rollbackError) {
+        console.error('Error al revertir el guardado del acta:', rollbackError);
+      } finally {
+        transaccionIniciada = false;
+      }
     }
-
-
 
     if (archivoGuardado) {
-
-      await fs.unlink(rutaFisica).catch(() => {});
-
+      await fs.unlink(rutaFisica).catch((unlinkError) => {
+        console.error('No se pudo eliminar el PDF tras cancelar el guardado:', unlinkError);
+      });
     }
-
-
 
     throw error;
-
-
-
   } finally {
-
-    if (connection) {
-
-      connection.release();
-
-    }
-
+    if (connection) connection.release();
   }
-
 };
+
 const listarActas = async ({ busqueda = '', pagina = 1, limite = 10 }) => {
 
   const paginaSegura = Math.max(1, Number.parseInt(pagina, 10) || 1);

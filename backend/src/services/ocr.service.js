@@ -1,4 +1,3 @@
-
 const fs = require('fs/promises');
 const path = require('path');
 const os = require('os');
@@ -7,113 +6,161 @@ const { promisify } = require('util');
 const crypto = require('crypto');
 
 const ejecutar = promisify(execFile);
-
-// Raíz del proyecto: C:\actas-ocr
 const raizProyecto = path.resolve(__dirname, '../../..');
 
+const resolverRuta = (configuracion, valorPredeterminado) => {
+  const valor = configuracion || valorPredeterminado;
+  return path.isAbsolute(valor) ? valor : path.resolve(raizProyecto, valor);
+};
+
 const procesarPDF = async (archivo) => {
+  if (!archivo || !Buffer.isBuffer(archivo.buffer) || archivo.buffer.length === 0) {
+    throw new Error('No se recibió un archivo PDF válido.');
+  }
+
   const directorioTemporal = await fs.mkdtemp(
     path.join(os.tmpdir(), 'registro-actas-')
   );
 
+  let pasoActual = 'preparación';
+
   try {
-    // PDF temporal con nombre controlado.
     const rutaPDF = path.join(directorioTemporal, 'documento.pdf');
+    const rutaOCRia = path.join(directorioTemporal, 'resultado_ocria.json');
 
     await fs.writeFile(rutaPDF, archivo.buffer);
 
-    // Huella digital SHA-256.
     const sha256 = crypto
       .createHash('sha256')
       .update(archivo.buffer)
       .digest('hex');
 
-    // Resolver rutas desde la raíz del proyecto.
-    const configuracionScript =
-      process.env.OCR_SCRIPT || 'ocr/lector_paddleocr_v4_1.py';
+    // Configuración independiente de OCRia. El entorno y los archivos de PaddleOCR se conservan sin cambios.
+    const lit = resolverRuta(
+      process.env.OCRIA_LIT,
+      '.venv-ocria/Scripts/lit.exe'
+    );
+    const python = resolverRuta(
+      process.env.OCRIA_PYTHON,
+      '.venv-ocria/Scripts/python.exe'
+    );
+    const adaptador = resolverRuta(
+      process.env.OCRIA_ADAPTER,
+      'ocr/ocria/adapter.py'
+    );
 
-    const rutaScript = path.isAbsolute(configuracionScript)
-      ? configuracionScript
-      : path.resolve(raizProyecto, configuracionScript);
+    const dpi = String(process.env.OCRIA_DPI || '300');
+    if (!/^\d+$/.test(dpi) || Number(dpi) < 72 || Number(dpi) > 600) {
+      throw new Error('OCRIA_DPI debe ser un número entero entre 72 y 600.');
+    }
 
-    const configuracionPython =
-      process.env.OCR_PYTHON ||
-      '.venv-paddle/Scripts/python.exe';
-
-    const python = path.isAbsolute(configuracionPython)
-      ? configuracionPython
-      : path.resolve(raizProyecto, configuracionPython);
-
-    // Carpeta única para evitar sobrescribir documentos.
     const identificador = crypto.randomUUID();
-
     const directorioSalida = path.join(
       raizProyecto,
       'storage',
-      'paddleocr',
+      'ocria',
       `proceso_${identificador}`
     );
+    await fs.mkdir(directorioSalida, { recursive: true });
 
-    // Argumentos para PaddleOCR V4.1.
-    const argumentos = [
-      rutaScript,
-      rutaPDF,
-      '--salida',
-      directorioSalida
-    ];
-
-    // Ejecutar OCR.
-    await ejecutar(python, argumentos, {
-      cwd: raizProyecto,
-      windowsHide: true,
-      timeout: 600000,
-      maxBuffer: 30 * 1024 * 1024
-    });
-
-    // Leer el JSON generado por V4.1.
-    const rutaResultado = path.join(
+    const rutaResultadoOCRia = path.join(
       directorioSalida,
-      'resultado_paddleocr_v4_1.json'
+      'resultado_ocria.json'
+    );
+    const rutaResultadoAdaptado = path.join(
+      directorioSalida,
+      'resultado_ocria_v5.json'
     );
 
-    const contenido = await fs.readFile(rutaResultado, 'utf8');
+    // Paso 1: LiteParse ejecuta OCRia-nano y genera el JSON bruto.
+    pasoActual = 'OCRia / LiteParse';
+    await ejecutar(
+      lit,
+      [
+        'parse', rutaPDF,
+        '--format', 'json',
+        '--dpi', dpi,
+        '--extract-blocks',
+        '-o', rutaResultadoOCRia
+      ],
+      {
+        cwd: raizProyecto,
+        windowsHide: true,
+        timeout: 600000,
+        maxBuffer: 30 * 1024 * 1024
+      }
+    );
+    await fs.access(rutaResultadoOCRia);
+
+    // Paso 2: adaptar el JSON con v5 al contrato consumido por el frontend.
+    pasoActual = 'adaptador OCRia v5';
+    await ejecutar(
+      python,
+      [
+        adaptador,
+        rutaResultadoOCRia,
+        '--dpi', dpi,
+        '-o', rutaResultadoAdaptado
+      ],
+      {
+        cwd: raizProyecto,
+        windowsHide: true,
+        timeout: 600000,
+        maxBuffer: 30 * 1024 * 1024
+      }
+    );
+
+    pasoActual = 'lectura del resultado';
+    const contenido = await fs.readFile(rutaResultadoAdaptado, 'utf8');
     const resultado = JSON.parse(contenido);
 
-    return {
-      sha256,
-      resultado
-    };
+    if (!resultado || typeof resultado !== 'object' || !resultado.campos) {
+      throw new Error(
+        'El adaptador OCRia generó un JSON sin la estructura de campos esperada.'
+      );
+    }
+
+    return { sha256, resultado };
 
   } catch (error) {
-    console.error('Error en servicio OCR:', error.message);
+    console.error(`Error en servicio OCR (${pasoActual}):`, error.message);
 
     if (error.stdout) {
-      console.error('OCR STDOUT:', error.stdout);
+      console.error('OCR STDOUT:', String(error.stdout).slice(-5000));
     }
-
     if (error.stderr) {
-      console.error('OCR STDERR:', error.stderr);
+      console.error('OCR STDERR:', String(error.stderr).slice(-5000));
     }
 
-    if (error.killed) {
+    if (
+      error.killed ||
+      error.code === 'ETIMEDOUT' ||
+      error.signal === 'SIGTERM'
+    ) {
       throw new Error(
-        'El procesamiento OCR superó el límite de 10 minutos.'
+        `El paso ${pasoActual} superó el límite de procesamiento de 10 minutos.`
       );
     }
 
     if (error.code === 'ENOENT') {
       throw new Error(
-        'No se encontró Python, el script OCR o el archivo de resultado.'
+        `No se encontró el ejecutable o archivo requerido durante el paso: ${pasoActual}. Verifica OCRIA_LIT, OCRIA_PYTHON y OCRIA_ADAPTER.`
+      );
+    }
+
+    if (error instanceof SyntaxError) {
+      throw new Error(
+        'OCRia terminó, pero el resultado generado no contiene JSON válido.'
       );
     }
 
     throw new Error(
-      error.message || 'No fue posible procesar el documento.'
+      error.message || `No fue posible procesar el documento durante: ${pasoActual}.`
     );
 
   } finally {
-    // Eliminar únicamente los archivos temporales.
-    // Los resultados PaddleOCR permanecen en storage/paddleocr.
+    // Solo se eliminan los archivos temporales de entrada.
+    // Los JSON bruto y adaptado permanecen en storage/ocria para auditoría.
     await fs.rm(directorioTemporal, {
       recursive: true,
       force: true

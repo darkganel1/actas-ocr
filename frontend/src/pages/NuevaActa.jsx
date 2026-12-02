@@ -49,7 +49,7 @@ const MAPEO_OCR = {
   fecha_registro: 'fecha_registro',
   libro: 'libro',
   numero_acta: 'numero_acta',
-  nombre: 'nombres',
+  nombres: 'nombres',
   primer_apellido: 'primer_apellido',
   segundo_apellido: 'segundo_apellido',
   fecha_nacimiento: 'fecha_nacimiento',
@@ -125,7 +125,7 @@ function obtenerConfianza(campos, nombre) {
 
   if (!Number.isFinite(numero)) return null;
 
-  // PaddleOCR V4.1 entrega confianza como fracción (0 a 1).
+  // Los motores OCR pueden entregar confianza como fracción (0 a 1).
   // La interfaz trabaja con porcentajes (0 a 100).
   // Si el backend ya entrega un porcentaje, se conserva.
   const porcentaje = numero >= 0 && numero <= 1
@@ -384,16 +384,38 @@ export default function NuevaActa() {
         );
       });
 
-      // Entidad y Municipio no vienen aún en resultado.campos de V4.1.
-      // Se recuperan de las líneas OCR usando etiqueta + posición geométrica.
-      const entidadOCR = extraerCampoPorEtiquetaGeometrica(
-        resultado,
-        'Entidad de Registro'
+      // Compatibilidad con actas antiguas: algunos resultados solo contienen
+      // el nombre completo en "nombre", sin separar nombres y apellidos.
+      // No dividimos automáticamente ese texto para evitar asignaciones erróneas.
+      const tieneNombreSeparado = Boolean(
+        nuevosDatos.nombres ||
+        nuevosDatos.primer_apellido ||
+        nuevosDatos.segundo_apellido
       );
-      const municipioOCR = extraerCampoPorEtiquetaGeometrica(
-        resultado,
-        'Municipio de Registro'
-      );
+
+      if (!tieneNombreSeparado && valorOCR(camposOCR, 'nombre')) {
+        nuevosDatos.nombres = valorOCR(camposOCR, 'nombre');
+        nuevasConfianzas.nombres = obtenerConfianza(camposOCR, 'nombre');
+      }
+
+      // En formatos nuevos se priorizan los campos estructurados del adaptador.
+      // En formatos antiguos se conserva la búsqueda geométrica como respaldo.
+      const entidadDirecta = valorOCR(camposOCR, 'entidad');
+      const municipioDirecto = valorOCR(camposOCR, 'municipio');
+
+      const entidadOCR = entidadDirecta
+        ? {
+            valor: entidadDirecta,
+            confianza: obtenerConfianza(camposOCR, 'entidad')
+          }
+        : extraerCampoPorEtiquetaGeometrica(resultado, 'Entidad de Registro');
+
+      const municipioOCR = municipioDirecto
+        ? {
+            valor: municipioDirecto,
+            confianza: obtenerConfianza(camposOCR, 'municipio')
+          }
+        : extraerCampoPorEtiquetaGeometrica(resultado, 'Municipio de Registro');
 
       nuevosDatos.entidad = entidadOCR.valor;
       nuevosDatos.municipio = municipioOCR.valor;
