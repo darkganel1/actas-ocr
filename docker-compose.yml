@@ -1,0 +1,91 @@
+
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: mysql-actas
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: actas_ocr
+      MYSQL_USER: actas_app
+      MYSQL_PASSWORD_FILE: /run/secrets/actas_app_password
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/mysql_root_password
+    secrets:
+      - actas_app_password
+      - mysql_root_password
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./database/init:/docker-entrypoint-initdb.d:ro
+    networks:
+      - actas_internal
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot --password=\"$$(cat /run/secrets/mysql_root_password)\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: backend-actas
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_NAME: actas_ocr
+      DB_USER: actas_app
+      FRONTEND_URL: https://actas.semacoax.icu
+    secrets:
+      - actas_app_password
+      - actas_jwt_secret
+    volumes:
+      - ocr_storage:/app/storage/ocria
+      - documentos_storage:/app/backend/storage/documentos
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - actas_internal
+      - proxy_net
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        VITE_API_URL: /api
+    container_name: frontend-actas
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - proxy_net
+
+volumes:
+  mysql_data:
+  ocr_storage:
+  documentos_storage:
+
+networks:
+  actas_internal:
+    driver: bridge
+  proxy_net:
+    external: true
+
+secrets:
+  mysql_root_password:
+    file: ./secrets/mysql_root_password.txt
+  actas_app_password:
+    file: ./secrets/actas_app_password.txt
+  actas_jwt_secret:
+    file: ./secrets/actas_jwt_secret.txt

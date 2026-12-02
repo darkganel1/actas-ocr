@@ -4,7 +4,7 @@ venv/
 __pycache__/
 *.pyc
 
-# Archivos de configuración y secretos
+# Archivos de configuraciÃ³n y secretos
 .env
 .env.*
 !.env.example
@@ -21,10 +21,8 @@ __pycache__/
 storage/
 procesados/
 evidencias/
-# Ignorar archivos JSON temporales, pero conservar dependencias del proyecto
-*.json
-!package.json
-!package-lock.json
+# Ignorar archivos JSON temporales de datos
+/datos-prueba.json
 
 # Dependencias y archivos temporales
 node_modules/
@@ -35,3 +33,6 @@ build/
 .venv-paddle/
 
 .venv-ocria/
+
+# Secretos de Docker
+secrets/
