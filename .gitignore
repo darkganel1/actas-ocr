@@ -33,3 +33,5 @@ build/
 *.log
 # Entorno independiente PaddleOCR
 .venv-paddle/
+
+.venv-ocria/
