@@ -19,6 +19,9 @@ from datetime import datetime
 from pathlib import Path
 from statistics import median
 
+import truststore
+truststore.inject_into_ssl()
+
 import pypdfium2 as pdfium
 from PIL import Image, ImageDraw, ImageOps, ImageEnhance
 from paddleocr import PaddleOCR

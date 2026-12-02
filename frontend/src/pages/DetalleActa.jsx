@@ -195,7 +195,7 @@ const DetalleActa = () => {
       <div className="detalle-error-page">
         <AlertCircle size={35} />
         <h2>No fue posible abrir el expediente</h2>
-        <p>{error || 'El expediente solicitado no estÃ¡ disponible.'}</p>
+        <p>{error || 'El expediente solicitado no está disponible.'}</p>
 
         <button onClick={() => navigate('/actas')}>
           <ArrowLeft size={17} />
@@ -218,7 +218,7 @@ const DetalleActa = () => {
         </div>
 
         <div className="sidebar-section">
-          MENÃš PRINCIPAL
+          MENÚ PRINCIPAL
         </div>
 
         <nav className="sidebar-nav">
@@ -241,14 +241,14 @@ const DetalleActa = () => {
 
         <button className="logout-button" onClick={cerrarSesion}>
           <ArrowLeft size={19} />
-          Cerrar sesiÃ³n
+          Cerrar sesión
         </button>
       </aside>
 
       <main className="dashboard-main">
 
         <header className="topbar">
-          <span>Sistema de GestiÃ³n Documental</span>
+          <span>Sistema de Gestión Documental</span>
 
           <div className="user-info">
             <div className="user-avatar">{inicial}</div>
@@ -264,13 +264,13 @@ const DetalleActa = () => {
           <div className="detalle-heading">
             <div>
               <span className="section-eyebrow">
-                GESTIÃ“N DOCUMENTAL / EXPEDIENTE
+                GESTIÓN DOCUMENTAL / EXPEDIENTE
               </span>
 
 
 
               <p>
-                Consulta de informaciÃ³n registral y documento original.
+                Consulta de información registral y documento original.
               </p>
             </div>
 
@@ -336,7 +336,7 @@ const DetalleActa = () => {
                   </div>
 
                   <div>
-                    <label>OficialÃ­a</label>
+                    <label>Oficialía</label>
                     <span>{mostrar(acta.oficialia)}</span>
                   </div>
 
@@ -351,7 +351,7 @@ const DetalleActa = () => {
                   </div>
 
                   <div>
-                    <label>NÃºmero de acta</label>
+                    <label>Número de acta</label>
                     <span>{mostrar(acta.numero_acta)}</span>
                   </div>
 
@@ -471,7 +471,7 @@ const DetalleActa = () => {
               <article className="detalle-panel">
                 <div className="detalle-panel-title">
                   <CalendarDays size={19} />
-                  <h2>InformaciÃ³n de captura</h2>
+                  <h2>Información de captura</h2>
                 </div>
 
                 <div className="detalle-fields">
@@ -486,12 +486,12 @@ const DetalleActa = () => {
                   </div>
 
                   <div className="detalle-field-full">
-                    <label>Identificador electrÃ³nico</label>
+                    <label>Identificador electrónico</label>
                     <span>{mostrar(acta.identificador_electronico)}</span>
                   </div>
 
                   <div className="detalle-field-full">
-                    <label>CÃ³digo de verificaciÃ³n</label>
+                    <label>Código de verificación</label>
                     <span>{mostrar(acta.codigo_verificacion)}</span>
                   </div>
                 </div>

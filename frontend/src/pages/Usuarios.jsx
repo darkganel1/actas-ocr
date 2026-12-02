@@ -313,7 +313,7 @@ const Usuarios = () => {
         </div>
 
         <div className="sidebar-section">
-          MENÃš PRINCIPAL
+          MENÚ PRINCIPAL
         </div>
 
         <nav className="sidebar-nav">
@@ -477,7 +477,7 @@ const Usuarios = () => {
               <div className="usuarios-empty">
                 <UsersIcon size={35} />
                 <h3>No se encontraron usuarios</h3>
-                <p>Prueba con otro término de bÃºsqueda.</p>
+                <p>Prueba con otro término de búsqueda.</p>
               </div>
             ) : (
 

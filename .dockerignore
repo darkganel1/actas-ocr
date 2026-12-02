@@ -1,0 +1,17 @@
+.git
+.venv
+**/.venv
+**/node_modules
+**/.env
+**/.env.*
+!**/.env.example
+**/storage
+**/__pycache__
+**/*.pyc
+**/dist
+**/coverage
+pruebas
+database
+registro_actas_pre_migracion.sql
+datos-prueba.json
+PRUEBAS_SEGURIDAD*.ps1
